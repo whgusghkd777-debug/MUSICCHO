@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MusicCho - 크리에이터 광장</title>
+    <style>
+        /* [1. 스타일 정의] */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root { --primary: #FF2D55; --secondary: #5856D6; --bg: #F5F5F7; --border: #E5E5E7; }
+        body { font-family: -apple-system, sans-serif; background: var(--bg); color: #1d1d1f; padding-bottom: 100px; }
+
+        /* 네비게이션 및 상단 바 */
+        .navbar { background: rgba(255,255,255,0.8); backdrop-filter: blur(20px); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 1000; padding: 12px 24px; }
+        .navbar-content { max-width: 1200px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; }
+        .logo { font-size: 24px; font-weight: 800; color: var(--primary); text-decoration: none; }
+        
+        /* 관리자 전용 대시보드 바 */
+        .admin-top-bar { background: #1d1d1f; color: white; padding: 12px 24px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--primary); }
+        .admin-badge { background: var(--primary); padding: 3px 10px; border-radius: 6px; font-weight: bold; margin-right: 10px; }
+
+        /* 그리드 시스템 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 40px 24px; }
+        .music-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 25px; }
+        .music-card { background: white; border-radius: 20px; overflow: hidden; position: relative; cursor: pointer; transition: 0.3s; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+        .music-card:hover { transform: translateY(-5px); }
+        .card-thumb { height: 180px; background: #222; position: relative; }
+        .card-thumb img { width: 100%; height: 100%; object-fit: cover; }
+        .card-body { padding: 20px; }
+        
+        /* 버튼 및 컴포넌트 */
+        .btn-pill { background: var(--primary); color: white; border: none; padding: 12px 24px; border-radius: 30px; cursor: pointer; font-weight: bold; }
+        .fab { position: fixed; bottom: 30px; right: 30px; width: 60px; height: 60px; border-radius: 30px; background: var(--primary); color: white; border: none; font-size: 30px; cursor: pointer; z-index: 100; box-shadow: 0 4px 15px rgba(255,45,85,0.4); }
+        
+        /* 모달 스타일 (ID 매칭 중요) */
+        .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 2000; justify-content: center; align-items: center; }
+        .modal.active { display: flex; }
+        .modal-content { background: white; border-radius: 24px; width: 400px; padding: 30px; position: relative; }
+        .modal-content.wide { max-width: 900px; width: 95%; display: grid; grid-template-columns: 1.5fr 1fr; padding: 0; overflow: hidden; }
+        
+        .input-group { margin-bottom: 15px; }
+        .input-group label { display: block; margin-bottom: 5px; font-size: 13px; color: #666; }
+        .input-group input, .input-group textarea { width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 15px; }
+        .admin-del-btn { position: absolute; top: 12px; right: 12px; background: var(--primary); color: white; border: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: bold; z-index: 10; }
+        
+        /* 반응형 모달 */
+        @media (max-width: 768px) {
+            .modal-content.wide { grid-template-columns: 1fr; height: 90vh; overflow-y: auto; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="admin-top-bar" sec:authorize="hasAuthority('ROLE_ADMIN')">
+        <div><span class="admin-badge">ADMIN</span> 관리자 시스템 활성화됨</div>
+        <div style="font-weight: bold; color: var(--primary);">시스템 모든 권한 보유</div>
+    </div>
+
+    <nav class="navbar">
+        <div class="navbar-content">
+            <a href="/" class="logo">🎵 MusicCho</a>
+            <div class="nav-right">
+                <th:block sec:authorize="isAnonymous()">
+                    <button onclick="openModal('login')" style="background:none; border:none; color:var(--primary); font-weight:bold; cursor:pointer;">로그인</button>
+                    <button onclick="openModal('signup')" class="btn-pill" style="margin-left:15px;">회원가입</button>
+                </th:block>
+                <th:block sec:authorize="isAuthenticated()">
+                    <span style="font-weight: bold;">
+                        ✨ <span id="currentUserName" sec:authentication="name">사용자</span>님 환영합니다!
+                    </span>
+                    <a th:href="@{/user/logout}" style="margin-left:15px; color:#666; text-decoration:none; font-size:14px;">로그아웃</a>
+                </th:block>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <h2 style="margin-bottom:30px;">오늘의 추천 음악</h2>
+        <div id="musicGrid" class="music-grid">
+            </div>
+    </div>
+
+    <button class="fab" onclick="openModal('share')">+</button>
+
+    <div id="shareModal" class="modal">
+        <div class="modal-content">
+            <h2>음악 공유하기</h2><br>
+            <div class="input-group">
+                <label>곡 제목</label>
+                <input type="text" id="inTitle" placeholder="제목을 입력하세요">
+            </div>
+            <div class="input-group">
+                <label>유튜브 링크</label>
+                <input type="text" id="inUrl" placeholder="https://www.youtube.com/watch?v=...">
+            </div>
+            <div class="input-group">
+                <label>곡 설명</label>
+                <textarea id="inDesc" rows="3" placeholder="곡에 대한 소개를 적어주세요"></textarea>
+            </div>
+            <button class="btn-pill" style="width:100%" onclick="handleShare()">공유 완료</button>
+            <button onclick="closeModal('share')" style="margin-top:10px; background:none; border:none; width:100%; color:#999; cursor:pointer;">취소</button>
+        </div>
+    </div>
+
+   <div id="loginModal" class="modal">
+    <div class="modal-content">
+        <h2 style="text-align:center; margin-bottom:20px;">로그인</h2>
+        <form th:action="@{/user/login}" method="post">
+            <div class="input-group">
+                <input type="text" name="username" placeholder="아이디" required 
+                       style="width:100%; padding:12px; border:1px solid #ddd; border-radius:10px; margin-bottom:10px;">
+            </div>
+            <div class="input-group">
+                <input type="password" name="password" placeholder="비밀번호" required 
+                       style="width:100%; padding:12px; border:1px solid #ddd; border-radius:10px; margin-bottom:20px;">
+            </div>
+            <button type="submit" class="btn-pill" style="width:100%; background:#FF2D55; color:white; border:none; padding:12px; border-radius:30px; font-weight:bold; cursor:pointer;">로그인</button>
+        </form>
+        <button onclick="closeModal('login')" style="margin-top:15px; background:none; border:none; width:100%; color:#999; cursor:pointer;">취소</button>
+    </div>
+</div>
+<div id="shareModal" class="modal">
+    </div>
+
+    <div id="signupModal" class="modal">
+        <div class="modal-content">
+            <h2 style="text-align:center;">크리에이터 가입</h2><br>
+            <div class="input-group"><input type="text" id="regId" placeholder="아이디"></div>
+            <div class="input-group"><input type="email" id="regEmail" placeholder="이메일"></div>
+            <div class="input-group"><input type="password" id="regPw" placeholder="비밀번호"></div>
+            <button class="btn-pill" style="width:100%" onclick="handleSignup()">회원가입 완료</button>
+            <button onclick="closeModal('signup')" style="margin-top:10px; background:none; border:none; width:100%; color:#999; cursor:pointer;">취소</button>
+        </div>
+    </div>
+
+    <div id="detailModal" class="modal">
+        <div class="modal-content wide">
+            <div id="videoArea" style="background:#000; display: flex; align-items: center; justify-content: center;">
+                </div>
+            <div style="padding:25px; display:flex; flex-direction:column; justify-content:center; background:white;">
+                <h2 id="mTitle">제목</h2>
+                <p id="mArtist" style="color:var(--secondary); font-weight:bold; margin:10px 0;"></p>
+                <div style="background:#f9f9f9; padding:15px; border-radius:12px; min-height:100px;">
+                    <p id="mDesc" style="color:#666; font-size:14px; line-height:1.6;"></p>
+                </div>
+                <button class="btn-pill" style="margin-top:30px;" onclick="closeModal('detail')">닫기</button>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        // [A] 로그인 성공/실패 알림
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.has('loginSuccess')) {
+            alert("로그인되었습니다! 환영합니다.");
+            window.history.replaceState({}, document.title, "/");
+        } else if (urlParams.has('loginError')) {
+            alert("로그인 실패: 아이디 또는 비밀번호를 확인하세요.");
+            window.history.replaceState({}, document.title, "/");
+        }
+
+        // [B] 기본 데이터 및 초기화
+        const defaultList = [
+            { id: 1, title: 'New Direction', artist: 'Creator A', url: 'https://www.youtube.com/watch?v=VyDro2fK7Y8', desc: '새로운 시작을 알리는 잔잔한 선율' },
+            { id: 2, title: 'Summer Vibe', artist: 'Creator B', url: 'https://www.youtube.com/watch?v=QMSW7kaqUzU', desc: '여름 밤 시원한 바람 같은 비트' },
+            { id: 3, title: 'Midnight City', artist: 'Creator C', url: 'https://www.youtube.com/watch?v=O6ztYbmoRqc', desc: '도시의 야경과 어울리는 몽환적인 곡' }
+        ];
+
+        function getYoutubeId(url) {
+            const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+            const match = url.match(regExp);
+            return (match && match[2].length === 11) ? match[2] : null;
+        }
+
+        function init() {
+            const grid = document.getElementById('musicGrid');
+            const currentUser = document.getElementById('currentUserName')?.innerText;
+            
+            // 어드민 바 활성화 여부와 별개로 삭제 버튼 표시 조건
+            const isAdmin = (currentUser === 'admin');
+
+            grid.innerHTML = defaultList.map(m => {
+                const vid = getYoutubeId(m.url);
+                const thumb = vid ? `https://img.youtube.com/vi/${vid}/mqdefault.jpg` : '/img/default_thumb.jpg';
+                const delBtn = isAdmin ? `<button class="admin-del-btn" onclick="deleteMusic(${m.id}, event)">삭제</button>` : '';
+
+                return `
+                    <div class="music-card" onclick="openDetail('${m.url}', '${m.title}', '${m.artist}', '${m.desc}')">
+                        ${delBtn}
+                        <div class="card-thumb"><img src="${thumb}"></div>
+                        <div class="card-body">
+                            <h3>${m.title}</h3>
+                            <p style="color:#888; font-size:14px; margin-top:5px;">${m.artist}</p>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // [C] 모달 제어 (ID 오류 수정)
+        function openModal(id) {
+            const modal = document.getElementById(id + 'Modal');
+            if(modal) modal.classList.add('active');
+        }
+
+        function closeModal(id) {
+            const modal = document.getElementById(id + 'Modal');
+            if(modal) {
+                modal.classList.remove('active');
+                if(id === 'detail') document.getElementById('videoArea').innerHTML = '';
+            }
+        }
+
+        // [D] 상세 페이지 열기 (유튜브 아이프레임)
+        function openDetail(url, title, artist, desc) {
+            const vid = getYoutubeId(url);
+            if(!vid) {
+                alert("유효한 유튜브 주소가 아닙니다.");
+                return;
+            }
+            document.getElementById('videoArea').innerHTML = 
+                `<iframe width="100%" height="315" src="https://www.youtube.com/embed/${vid}?autoplay=1" 
+                 frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
+            document.getElementById('mTitle').innerText = title;
+            document.getElementById('mArtist').innerText = artist;
+            document.getElementById('mDesc').innerText = desc || "작곡가 노트가 없습니다.";
+            openModal('detail');
+        }
+
+        // [E] 서버 통신 기능
+        async function handleShare() {
+            const userName = document.getElementById('currentUserName')?.innerText;
+            if (!userName) {
+                alert("로그인이 필요한 서비스입니다.");
+                openModal('login');
+                return;
+            }
+            // 실제 서버 저장 로직은 Controller 완성 후 fetch 사용
+            alert("공유 기능이 정상적으로 호출되었습니다. (서버 연결 대기 중)");
+            closeModal('share');
+        }
+
+        async function handleSignup() {
+            const username = document.getElementById('regId').value;
+            const email = document.getElementById('regEmail').value;
+            const password = document.getElementById('regPw').value;
+
+            const res = await fetch('/user/signup', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: new URLSearchParams({ username, email, password })
+            });
+
+            if(res.ok) {
+                alert("가입을 환영합니다! 로그인을 진행해 주세요.");
+                location.reload();
+            } else {
+                alert("가입에 실패했습니다. 이미 존재하는 아이디일 수 있습니다.");
+            }
+        }
+
+        function deleteMusic(id, event) {
+            event.stopPropagation(); // 카드 클릭 이벤트 전파 방지
+            if(confirm("정말로 이 곡을 삭제하시겠습니까? (관리자 권한)")) {
+                alert(id + "번 곡 삭제 요청됨");
+            }
+        }
+
+        // 초기화 실행
+        window.onload = init;
+    </script>
+</body>
+</html>
